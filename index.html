@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Excel → PDF Converter (Client-side)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- SheetJS (XLSX) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- jsPDF + autoTable -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#0f172a;       /* slate-900 */
+      --panel:#111827;    /* gray-900 */
+      --muted:#94a3b8;    /* slate-400 */
+      --text:#e5e7eb;     /* gray-200 */
+      --accent:#22c55e;   /* green-500 */
+      --accent-2:#60a5fa; /* blue-400 */
+      --danger:#ef4444;   /* red-500 */
+      --card:#0b1220;     /* deep panel */
+      --border:#1f2937;   /* gray-800 */
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; background:linear-gradient(180deg,#0b1020 0%, #0f172a 100%);
+      color:var(--text); font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji";
+      min-height:100dvh;
+      display:flex; align-items:center; justify-content:center; padding:24px;
+    }
+    .container{
+      width:min(1100px, 100%); background:rgba(12,18,36,0.7); border:1px solid var(--border);
+      border-radius:20px; box-shadow:0 20px 60px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.03);
+      overflow:hidden;
+    }
+    header{
+      padding:22px 24px; display:flex; gap:16px; align-items:center; justify-content:space-between;
+      background:linear-gradient(90deg, rgba(34,197,94,.12), rgba(96,165,250,.12));
+      border-bottom:1px solid var(--border);
+    }
+    header h1{font-size:18px; margin:0; letter-spacing:.3px}
+    header .badge{
+      padding:6px 10px; font-size:12px; color:#c7f9cc; background:rgba(34,197,94,.18);
+      border:1px solid rgba(34,197,94,.3); border-radius:999px;
+    }
+    main{ display:grid; grid-template-columns: 370px 1fr; gap:0; }
+    .left, .right{ padding:22px; }
+    .left{
+      border-right:1px solid var(--border);
+      background:linear-gradient(180deg, rgba(17,24,39,.55), rgba(2,6,23,.55));
+    }
+    .section{ background:var(--card); border:1px solid var(--border); border-radius:16px; padding:16px; margin-bottom:16px; }
+    .section h3{ margin:0 0 10px; font-size:14px; color:#cbd5e1; letter-spacing:.2px }
+    label{ display:block; font-size:12px; color:var(--muted); margin-bottom:6px}
+    input[type="file"], select, input[type="text"], input[type="number"]{
+      width:100%; padding:10px 12px; background:#0b1325; color:var(--text);
+      border:1px solid var(--border); border-radius:10px; outline:none;
+    }
+    input[type="file"]{ padding:12px; }
+    .row{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .hint{ font-size:12px; color:var(--muted); margin-top:6px }
+    .btn{
+      display:inline-flex; align-items:center; justify-content:center; gap:8px; cursor:pointer;
+      border:1px solid var(--border); background:linear-gradient(180deg,#1a2b49,#14223d);
+      color:#e2e8f0; padding:12px 14px; border-radius:12px; font-weight:600; width:100%;
+      transition:transform .08s ease, box-shadow .15s ease, border-color .15s ease;
+    }
+    .btn:hover{ transform:translateY(-1px); box-shadow:0 10px 24px rgba(0,0,0,.35); border-color:#2a3a58; }
+    .btn:active{ transform:translateY(0);}
+    .btn.primary{ background:linear-gradient(180deg, #1e3a8a, #1f2937); border-color:#27406a; }
+    .btn.success{ background:linear-gradient(180deg, #166534, #065f46); border-color:#15803d;}
+    .btn.danger{ background:linear-gradient(180deg, #7f1d1d, #4c0519); border-color:#dc2626;}
+    .chips{ display:flex; flex-wrap:wrap; gap:8px; }
+    .chip{
+      padding:6px 10px; border-radius:999px; border:1px solid var(--border); color:#cbd5e1; background:#0a1020;
+      font-size:12px; cursor:default;
+    }
+    .grid-actions{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .preview{
+      background:radial-gradient(800px 300px at 10% 0%, rgba(96,165,250,.08), transparent),
+                 radial-gradient(700px 250px at 90% 0%, rgba(34,197,94,.08), transparent),
+                 #0b1220;
+      border:1px solid var(--border); border-radius:16px; height:560px; overflow:auto;
+    }
+    table{ border-collapse:collapse; width:100%; min-width:800px; }
+    th, td{ border-bottom:1px solid #1f2937; padding:10px 12px; font-size:13px; text-align:left; white-space:nowrap; }
+    th{ position:sticky; top:0; background:#0f1a30; z-index:1; }
+    .empty{
+      height:100%; display:flex; align-items:center; justify-content:center; color:var(--muted);
+      text-align:center; padding:40px 16px;
+    }
+    footer{
+      padding:14px 22px; border-top:1px solid var(--border);
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      color:#a8b1c0; font-size:12px;
+    }
+    .kbd{ font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      background:#0b1325; border:1px solid var(--border); color:#cbd5e1; padding:3px 6px; border-radius:6px; }
+    @media (max-width: 980px){
+      main{ grid-template-columns:1fr; }
+      .left{ border-right:none; border-bottom:1px solid var(--border); }
+      .preview{ height:420px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Excel → PDF Converter <span class="badge">Client-Side</span></h1>
+      <div class="chips">
+        <div class="chip">XLSX Reader: SheetJS</div>
+        <div class="chip">PDF: jsPDF + autoTable</div>
+        <div class="chip">No server required</div>
+      </div>
+    </header>
+
+    <main>
+      <section class="left">
+        <div class="section">
+          <h3>1) Upload Excel</h3>
+          <label for="file">File Excel (.xlsx / .xls)</label>
+          <input id="file" type="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" />
+          <div class="hint">Privasi aman: file diproses lokal di browser.</div>
+        </div>
+
+        <div class="section">
+          <h3>2) Pilih Sheet & Opsi</h3>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <label for="sheet">Sheet</label>
+              <select id="sheet"></select>
+            </div>
+            <div>
+              <label for="title">Judul di PDF (opsional)</label>
+              <input id="title" type="text" placeholder="Contoh: Daftar Karyawan ESA" />
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <label for="pageSize">Ukuran Halaman</label>
+              <select id="pageSize">
+                <option value="a4">A4</option>
+                <option value="letter">Letter</option>
+                <option value="legal">Legal</option>
+              </select>
+            </div>
+            <div>
+              <label for="orientation">Orientasi</label>
+              <select id="orientation">
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <label for="fontSize">Font Size (pt)</label>
+              <input id="fontSize" type="number" min="6" max="18" value="9" />
+            </div>
+            <div>
+              <label for="margin">Margin (mm)</label>
+              <input id="margin" type="number" min="5" max="30" value="12" />
+            </div>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <label for="wrapMode">Lebar Tabel</label>
+              <select id="wrapMode" title="AutoTable width mode">
+                <option value="auto">Auto (isi menyesuaikan)</option>
+                <option value="wrap">Wrap (pecah baris jika panjang)</option>
+                <option value="full">Full (isi selebar halaman)</option>
+              </select>
+            </div>
+            <div>
+              <label for="filename">Nama File PDF</label>
+              <input id="filename" type="text" placeholder="report.pdf" />
+            </div>
+          </div>
+          <div class="grid-actions">
+            <button class="btn" id="btnPreview">Preview Sheet</button>
+            <button class="btn success" id="btnExport">Export ke PDF</button>
+          </div>
+          <div class="hint" style="margin-top:10px">
+            Tips: Untuk data sangat lebar, gunakan <span class="kbd">Landscape</span> dan <span class="kbd">Full</span>.
+          </div>
+        </div>
+
+        <div class="section">
+          <h3>Footer & Header</h3>
+          <div class="row" style="margin-bottom:10px">
+            <div>
+              <label for="showHeader">Header Otomatis</label>
+              <select id="showHeader">
+                <option value="yes">Ya (judul + tanggal)</option>
+                <option value="no">Tidak</option>
+              </select>
+            </div>
+            <div>
+              <label for="showFooter">Footer Halaman</label>
+              <select id="showFooter">
+                <option value="yes">Ya (nomor halaman)</option>
+                <option value="no">Tidak</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn" id="btnClear">Reset</button>
+        </div>
+      </section>
+
+      <section class="right">
+        <div class="section">
+          <h3>Preview Data</h3>
+          <div id="preview" class="preview">
+            <div class="empty">
+              <div>
+                <div style="font-weight:700; font-size:16px; margin-bottom:6px;">Belum ada data</div>
+                <div class="hint">Upload Excel & pilih sheet untuk melihat preview tabel.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div>Semua proses berjalan lokal di perangkat Anda (client-side).</div>
+      <div>Shortcut: <span class="kbd">Ctrl/Cmd</span> + <span class="kbd">P</span> bisa jadi alternatif cetak cepat.</div>
+    </footer>
+  </div>
+
+  <script>
+    // Helper formatters
+    const $ = (sel) => document.querySelector(sel);
+    const state = {
+      workbook: null,
+      data: [], // array of arrays (AOA) untuk sheet terpilih
+      headers: [],
+      sheetName: null
+    };
+
+    const els = {
+      file: $("#file"),
+      sheet: $("#sheet"),
+      preview: $("#preview"),
+      btnPreview: $("#btnPreview"),
+      btnExport: $("#btnExport"),
+      btnClear: $("#btnClear"),
+      pageSize: $("#pageSize"),
+      orientation: $("#orientation"),
+      fontSize: $("#fontSize"),
+      margin: $("#margin"),
+      wrapMode: $("#wrapMode"),
+      filename: $("#filename"),
+      title: $("#title"),
+      showHeader: $("#showHeader"),
+      showFooter: $("#showFooter"),
+    };
+
+    // Baca Excel saat file dipilih
+    els.file.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array", cellDates: true });
+        state.workbook = wb;
+
+        // Tampilkan daftar sheet
+        els.sheet.innerHTML = "";
+        wb.SheetNames.forEach((name, idx) => {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          if (idx === 0) opt.selected = true;
+          els.sheet.appendChild(opt);
+        });
+
+        // Simpan default sheet
+        state.sheetName = wb.SheetNames[0] || null;
+        loadSheetToState(state.sheetName);
+        renderPreview();
+
+      } catch (err) {
+        console.error(err);
+        alert("Gagal membaca file Excel. Pastikan format .xlsx/.xls valid.");
+      }
+    });
+
+    // Muat sheet terpilih ke state.data (AOA) + headers
+    function loadSheetToState(sheetName) {
+      if (!state.workbook) return;
+      const ws = state.workbook.Sheets[sheetName];
+      if (!ws) return;
+      // options:
+      // header: 1 -> AOA (array of arrays)
+      // raw: false -> auto parse (tanggal, angka)
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, blankrows: false });
+
+      // Pisahkan header & data
+      const headers = (aoa[0] || []).map(h => String(h ?? "").trim());
+      const rows = aoa.slice(1).map(r => r.map(c => c == null ? "" : c));
+
+      state.data = rows;
+      state.headers = headers;
+      state.sheetName = sheetName;
+    }
+
+    // Saat sheet dropdown berubah
+    els.sheet.addEventListener("change", (e) => {
+      const name = e.target.value;
+      loadSheetToState(name);
+      renderPreview();
+    });
+
+    // Render preview tabel HTML
+    function renderPreview() {
+      const wrap = document.createElement("div");
+      wrap.style.minWidth = "100%";
+
+      if (!state.headers.length && !state.data.length) {
+        els.preview.innerHTML = `<div class="empty"><div><div style="font-weight:700; font-size:16px; margin-bottom:6px;">Belum ada data</div><div class="hint">Upload Excel & pilih sheet untuk melihat preview tabel.</div></div></div>`;
+        return;
+      }
+
+      const table = document.createElement("table");
+      const thead = document.createElement("thead");
+      const trh = document.createElement("tr");
+      state.headers.forEach(h => {
+        const th = document.createElement("th");
+        th.textContent = h || "";
+        trh.appendChild(th);
+      });
+      thead.appendChild(trh);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      state.data.forEach(row => {
+        const tr = document.createElement("tr");
+        state.headers.forEach((_, idx) => {
+          const td = document.createElement("td");
+          td.textContent = row[idx] != null ? String(row[idx]) : "";
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+
+      wrap.appendChild(table);
+      els.preview.innerHTML = "";
+      els.preview.appendChild(wrap);
+    }
+
+    // Tombol preview ulang (berguna setelah ubah sheet/opsi)
+    els.btnPreview.addEventListener("click", () => renderPreview());
+
+    // Export ke PDF
+    els.btnExport.addEventListener("click", () => {
+      if (!state.headers.length) {
+        alert("Tidak ada data. Pastikan file Excel & sheet sudah dipilih.");
+        return;
+      }
+      const { jsPDF } = window.jspdf;
+
+      const pageSize = els.pageSize.value;         // 'a4' | 'letter' | 'legal'
+      const orientation = els.orientation.value;   // 'portrait' | 'landscape'
+      const margin = parseFloat(els.margin.value) || 12;
+      const fontSize = parseInt(els.fontSize.value || "9", 10);
+      const wrapMode = els.wrapMode.value;         // 'auto' | 'wrap' | 'full'
+      const addHeader = els.showHeader.value === "yes";
+      const addFooter = els.showFooter.value === "yes";
+      const title = els.title.value?.trim();
+      const fileName = (els.filename.value?.trim() || defaultFileName())  // fallback filename
+                        .replace(/\s+/g, "_")
+                        .replace(/\.pdf$/i, "") + ".pdf";
+
+      const doc = new jsPDF({ orientation, unit: "mm", format: pageSize });
+
+      // Area halaman
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+
+      let cursorY = margin;
+
+      // Header
+      if (addHeader) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        const headerText = title || state.sheetName || "Report";
+        doc.text(headerText, margin, cursorY);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        const dt = new Date();
+        const metaRight = `${formatDate(dt)} • ${safeFileName()}`;
+        doc.text(metaRight, pageWidth - margin, cursorY, { align: "right" });
+
+        cursorY += 6; // spacing
+        // garis tipis
+        doc.setDrawColor(80);
+        doc.setLineWidth(0.2);
+        doc.line(margin, cursorY, pageWidth - margin, cursorY);
+        cursorY += 4;
+      }
+
+      // AutoTable config
+      // Tentukan mode lebar tabel
+      let tableWidth = 'auto';
+      if (wrapMode === 'wrap') tableWidth = 'wrap';
+      if (wrapMode === 'full') tableWidth = 'auto'; // kita pakai styles.cellWidth='wrap' agar penuhi lebar
+
+      const head = [state.headers];
+      const body = state.data.map(r => state.headers.map((_, idx) => r[idx] ?? ""));
+
+      // Estimasi column styles: jika header/isi panjang, izinkan wrap
+      const colStyles = {};
+      // Jika FULL, paksa autoTable mengisi lebar halaman dengan columnWidth 'auto'
+      // dan text wrap jika terlalu panjang.
+      const useFullWidth = (wrapMode === 'full');
+
+      doc.autoTable({
+        startY: cursorY,
+        head: head,
+        body: body,
+        theme: 'grid',
+        styles: {
+          fontSize: fontSize,
+          cellPadding: 2.2,
+          overflow: 'linebreak',
+          valign: 'middle'
+        },
+        headStyles: {
+          fillColor: [30, 58, 138], // navy-ish
+          textColor: 255,
+          lineColor: 230,
+          fontStyle: 'bold'
+        },
+        bodyStyles: {
+          lineColor: 230
+        },
+        columnStyles: useFullWidth ? {} : colStyles,
+        tableWidth: useFullWidth ? 'auto' : tableWidth,
+        didDrawPage: function (data) {
+          if (addFooter) {
+            const str = 'Halaman ' + doc.internal.getNumberOfPages();
+            doc.setFontSize(9);
+            doc.setTextColor(150);
+            doc.text(str, pageWidth / 2, pageHeight - 6, { align: "center" });
+          }
+        },
+        margin: { top: margin, right: margin, bottom: margin, left: margin }
+      });
+
+      // Simpan PDF
+      doc.save(fileName);
+
+      // ===== helpers =====
+      function defaultFileName(){
+        const base = state.sheetName || "report";
+        return `${base}.pdf`;
+      }
+      function safeFileName(){
+        const inputName = els.file.files?.[0]?.name || "excel";
+        return inputName;
+      }
+      function pad(n){ return String(n).padStart(2,'0'); }
+      function formatDate(d){
+        // 10 Sep 2025 14:07
+        const months = ["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+        return `${pad(d.getDate())} ${months[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+    });
+
+    // Reset form & preview
+    els.btnClear.addEventListener("click", () => {
+      state.workbook = null;
+      state.data = [];
+      state.headers = [];
+      state.sheetName = null;
+
+      els.file.value = "";
+      els.sheet.innerHTML = "";
+      els.title.value = "";
+      els.filename.value = "";
+      els.pageSize.value = "a4";
+      els.orientation.value = "portrait";
+      els.fontSize.value = "9";
+      els.margin.value = "12";
+      els.wrapMode.value = "auto";
+      els.showHeader.value = "yes";
+      els.showFooter.value = "yes";
+
+      renderPreview();
+    });
+  </script>
+</body>
+</html>
